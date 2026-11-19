@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: eh_aqi_db
+    environment:
+      POSTGRES_USER: eh_aqi
+      POSTGRES_PASSWORD: eh_aqi_secret
+      POSTGRES_DB: eh_aqi
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eh_aqi -d eh_aqi"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: eh_aqi_api
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://eh_aqi:eh_aqi_secret@db:5432/eh_aqi
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - uploads_data:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m app.seed &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+volumes:
+  postgres_data:
+  uploads_data:
