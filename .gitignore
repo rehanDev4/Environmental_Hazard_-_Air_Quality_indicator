@@ -36,6 +36,7 @@ Thumbs.db
 backend/uploads/
 *.log
 logs/
+.run/
 
 # Docker volumes
 postgres_data/

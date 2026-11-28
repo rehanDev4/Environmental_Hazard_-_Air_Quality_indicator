@@ -8,10 +8,11 @@ from app.models.notification import Notification
 from app.models.watchpoint import Watchpoint
 from app.services.air_quality_service import get_current_for_city
 from app.services.hazard_service import nearby_hazards
+from app.utils.geo import point_wkt
 
 
 def create_watchpoint(db: Session, user_id: UUID, data: dict) -> Watchpoint:
-    geom = f"POINT({data['longitude']} {data['latitude']})"
+    geom = point_wkt(data["longitude"], data["latitude"])
     wp = Watchpoint(user_id=user_id, geom=geom, **data)
     db.add(wp)
     db.commit()
@@ -32,7 +33,7 @@ def update_watchpoint(db: Session, user_id: UUID, wp_id: UUID, data: dict) -> Wa
         if v is not None and hasattr(wp, k):
             setattr(wp, k, v)
     if "latitude" in data and "longitude" in data and data["latitude"] is not None:
-        wp.geom = f"POINT({wp.longitude} {wp.latitude})"
+        wp.geom = point_wkt(wp.longitude, wp.latitude)
     db.commit()
     db.refresh(wp)
     return wp

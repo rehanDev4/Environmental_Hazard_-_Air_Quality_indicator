@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
@@ -13,6 +13,7 @@ from app.integrations.nasa_firms.client import FIRMSClient
 from app.integrations.usgs.client import USGSClient
 from app.models.provider import DataProvider
 from app.services.hazard_service import mark_stale, upsert_hazard
+from app.services.ingest_service import ingest_openaq_for_cities, ingest_openweather_for_cities
 from app.services.watchpoint_service import evaluate_watchpoints
 
 logger = logging.getLogger(__name__)
@@ -99,6 +100,40 @@ async def ingest_firms() -> None:
         _set_provider_status("nasa_firms", "error", str(exc))
 
 
+async def ingest_air_quality() -> None:
+    settings = get_settings()
+    if not settings.has_openaq:
+        _set_provider_status("openaq", "skipped", "API key missing")
+        return
+    db = SessionLocal()
+    try:
+        count = await ingest_openaq_for_cities(db)
+        _set_provider_status("openaq", "ok")
+        logger.info("OpenAQ ingest stored %s readings", count)
+    except Exception as exc:
+        logger.exception("OpenAQ ingest failed")
+        _set_provider_status("openaq", "error", str(exc))
+    finally:
+        db.close()
+
+
+async def ingest_weather() -> None:
+    settings = get_settings()
+    if not settings.has_openweather:
+        _set_provider_status("openweather", "skipped", "API key missing")
+        return
+    db = SessionLocal()
+    try:
+        count = await ingest_openweather_for_cities(db)
+        _set_provider_status("openweather", "ok")
+        logger.info("OpenWeather ingest stored %s rows", count)
+    except Exception as exc:
+        logger.exception("OpenWeather ingest failed")
+        _set_provider_status("openweather", "error", str(exc))
+    finally:
+        db.close()
+
+
 async def run_watchpoint_evaluation() -> None:
     db = SessionLocal()
     try:
@@ -115,7 +150,16 @@ def start_scheduler() -> None:
     scheduler.add_job(ingest_earthquakes, "interval", seconds=settings.ingest_earthquakes_seconds, id="usgs")
     scheduler.add_job(ingest_eonet, "interval", seconds=settings.ingest_eonet_seconds, id="eonet")
     scheduler.add_job(ingest_firms, "interval", seconds=settings.ingest_firms_seconds, id="firms")
+    scheduler.add_job(ingest_air_quality, "interval", seconds=settings.ingest_air_quality_seconds, id="openaq")
+    scheduler.add_job(ingest_weather, "interval", seconds=settings.ingest_weather_seconds, id="openweather")
     scheduler.add_job(run_watchpoint_evaluation, "interval", seconds=900, id="watchpoints")
+    # Kick once shortly after boot so live keys populate data without waiting a full interval
+    boot_at = datetime.now(UTC) + timedelta(seconds=8)
+    scheduler.add_job(ingest_air_quality, "date", run_date=boot_at, id="openaq-boot")
+    scheduler.add_job(ingest_weather, "date", run_date=boot_at + timedelta(seconds=2), id="openweather-boot")
+    scheduler.add_job(ingest_earthquakes, "date", run_date=boot_at + timedelta(seconds=4), id="usgs-boot")
+    scheduler.add_job(ingest_eonet, "date", run_date=boot_at + timedelta(seconds=6), id="eonet-boot")
+    scheduler.add_job(ingest_firms, "date", run_date=boot_at + timedelta(seconds=8), id="firms-boot")
     scheduler.start()
     logger.info("APScheduler started")
 

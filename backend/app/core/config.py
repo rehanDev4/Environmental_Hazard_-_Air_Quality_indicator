@@ -1,6 +1,17 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _strip_secret(value: object) -> object:
+    """Normalize env secrets: trim whitespace and wrapping quotes."""
+    if not isinstance(value, str):
+        return value
+    cleaned = value.strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {"'", '"'}:
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
 
 
 class Settings(BaseSettings):
@@ -30,6 +41,19 @@ class Settings(BaseSettings):
 
     upload_dir: str = "uploads"
     max_upload_mb: int = 5
+
+    @field_validator(
+        "secret_key",
+        "openaq_api_key",
+        "openweather_api_key",
+        "nasa_firms_map_key",
+        "gemini_api_key",
+        "gemini_model",
+        mode="before",
+    )
+    @classmethod
+    def normalize_secrets(cls, value: object) -> object:
+        return _strip_secret(value)
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -21,19 +21,51 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
 
-    user_role = sa.Enum("guest", "user", "moderator", "admin", name="user_role")
-    location_kind = sa.Enum("station", "modeled_grid", "watchpoint", "other", name="location_kind")
-    data_quality = sa.Enum("verified", "provisional", "estimated", "demo", "stale", name="data_quality_status")
-    reading_origin = sa.Enum("measured", "modeled", "estimated", name="reading_origin")
-    hazard_type = sa.Enum(
-        "earthquake", "wildfire", "flood", "storm", "volcano", "dust", "thermal", "other", name="hazard_type"
+    # create_type=False prevents SQLAlchemy from recreating enums during create_table
+    user_role = postgresql.ENUM(
+        "guest", "user", "moderator", "admin", name="user_role", create_type=False
     )
-    hazard_severity = sa.Enum("unknown", "low", "moderate", "high", "extreme", name="hazard_severity")
-    hazard_status = sa.Enum("active", "closed", "stale", name="hazard_status")
-    report_category = sa.Enum(
-        "smoke", "odor", "flooding", "fire", "dust", "pollution", "other", name="report_category"
+    location_kind = postgresql.ENUM(
+        "station", "modeled_grid", "watchpoint", "other", name="location_kind", create_type=False
     )
-    report_status = sa.Enum("pending", "approved", "rejected", "suspicious", name="report_status")
+    data_quality = postgresql.ENUM(
+        "verified", "provisional", "estimated", "demo", "stale", name="data_quality_status", create_type=False
+    )
+    reading_origin = postgresql.ENUM(
+        "measured", "modeled", "estimated", name="reading_origin", create_type=False
+    )
+    hazard_type = postgresql.ENUM(
+        "earthquake",
+        "wildfire",
+        "flood",
+        "storm",
+        "volcano",
+        "dust",
+        "thermal",
+        "other",
+        name="hazard_type",
+        create_type=False,
+    )
+    hazard_severity = postgresql.ENUM(
+        "unknown", "low", "moderate", "high", "extreme", name="hazard_severity", create_type=False
+    )
+    hazard_status = postgresql.ENUM(
+        "active", "closed", "stale", name="hazard_status", create_type=False
+    )
+    report_category = postgresql.ENUM(
+        "smoke",
+        "odor",
+        "flooding",
+        "fire",
+        "dust",
+        "pollution",
+        "other",
+        name="report_category",
+        create_type=False,
+    )
+    report_status = postgresql.ENUM(
+        "pending", "approved", "rejected", "suspicious", name="report_status", create_type=False
+    )
 
     user_role.create(op.get_bind(), checkfirst=True)
     location_kind.create(op.get_bind(), checkfirst=True)

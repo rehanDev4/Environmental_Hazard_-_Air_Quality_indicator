@@ -4,10 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.report import Report, ReportStatus
+from app.utils.geo import point_wkt
 
 
 def create_report(db: Session, user_id: UUID, data: dict, image_path: str | None = None) -> Report:
-    geom = f"POINT({data['longitude']} {data['latitude']})"
+    geom = point_wkt(data["longitude"], data["latitude"])
     report = Report(user_id=user_id, geom=geom, image_path=image_path, **data)
     db.add(report)
     db.commit()

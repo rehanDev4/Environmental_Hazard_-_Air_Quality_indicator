@@ -6,12 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, text
 
-
-def WKTElement(wkt: str, srid: int = 4326) -> str:
-    """Local-compatible WKT storage (TEXT). Docker/PostGIS migrations can use geography."""
-    return wkt
-
 from app.aqi_engine.service import calculate_all_standards
+from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.security import hash_password
 from app.models import (
@@ -27,6 +23,7 @@ from app.models.air_quality import DataQualityStatus, ReadingOrigin
 from app.models.hazard import HazardSeverity, HazardStatus, HazardType
 from app.models.location import LocationKind
 from app.models.user import UserRole
+from app.utils.geo import point_wkt
 
 
 CITIES = [
@@ -53,6 +50,13 @@ DEMO_AQ = {
 }
 
 
+def WKTElement(wkt: str, srid: int = 4326):
+    """Used by bootstrap_local (may be monkeypatched to plain text)."""
+    from geoalchemy2 import WKTElement as GeoWKT
+
+    return GeoWKT(wkt, srid=srid)
+
+
 def ensure_extensions(conn) -> None:
     conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
 
@@ -69,6 +73,7 @@ def seed(*, skip_create: bool = False) -> None:
             with conn.begin():
                 Base.metadata.create_all(bind=conn)
 
+    settings = get_settings()
     db = SessionLocal()
     try:
         # Providers
@@ -126,7 +131,7 @@ def seed(*, skip_create: bool = False) -> None:
                 )
             )
 
-        # Cities + stations + AQ
+        # Cities (always) — demo stations/AQ/hazards only when demo_mode is on
         demo_provider = provider_rows["demo"]
         now = datetime.now(UTC)
         for name, slug, cc, region, lat, lon, featured, pop, desc in CITIES:
@@ -139,13 +144,16 @@ def seed(*, skip_create: bool = False) -> None:
                     region=region,
                     latitude=lat,
                     longitude=lon,
-                    geom=WKTElement(f"POINT({lon} {lat})", srid=4326),
+                    geom=point_wkt(lon, lat),
                     is_featured=featured,
                     population=pop,
                     description=desc,
                 )
                 db.add(city)
                 db.flush()
+
+            if not settings.demo_mode:
+                continue
 
             loc = db.scalar(select(Location).where(Location.external_id == f"demo-{slug}"))
             if not loc:
@@ -157,7 +165,7 @@ def seed(*, skip_create: bool = False) -> None:
                     provider_id=demo_provider.id,
                     latitude=lat,
                     longitude=lon,
-                    geom=WKTElement(f"POINT({lon} {lat})", srid=4326),
+                    geom=point_wkt(lon, lat),
                     is_demo=True,
                     description="Labeled demonstration monitoring station",
                 )
@@ -200,68 +208,70 @@ def seed(*, skip_create: bool = False) -> None:
                         )
                     )
 
-        # Demo hazards near Pakistan
-        demo_hazards = [
-            {
-                "source": "demo",
-                "external_id": "demo-eq-1",
-                "hazard_type": HazardType.EARTHQUAKE,
-                "severity": HazardSeverity.MODERATE,
-                "title": "Demo M4.8 earthquake — Hindu Kush region",
-                "description": "Labeled demonstration earthquake event",
-                "latitude": 36.2,
-                "longitude": 70.8,
-                "magnitude": 4.8,
-                "depth_km": 90.0,
-                "event_time": now - timedelta(hours=5),
-                "status": HazardStatus.ACTIVE,
-            },
-            {
-                "source": "demo",
-                "external_id": "demo-dust-1",
-                "hazard_type": HazardType.DUST,
-                "severity": HazardSeverity.HIGH,
-                "title": "Demo dust / haze event — Punjab",
-                "description": "Labeled demonstration dust event affecting Punjab air quality",
-                "latitude": 31.4,
-                "longitude": 74.2,
-                "event_time": now - timedelta(hours=12),
-                "status": HazardStatus.ACTIVE,
-            },
-            {
-                "source": "demo",
-                "external_id": "demo-flood-1",
-                "hazard_type": HazardType.FLOOD,
-                "severity": HazardSeverity.MODERATE,
-                "title": "Demo flood advisory — southern Punjab",
-                "description": "Labeled demonstration flood polygon centroid",
-                "latitude": 29.4,
-                "longitude": 71.7,
-                "event_time": now - timedelta(days=1),
-                "status": HazardStatus.ACTIVE,
-            },
-        ]
-        for payload in demo_hazards:
-            existing = db.scalar(
-                select(EnvironmentalHazard).where(
-                    EnvironmentalHazard.source == payload["source"],
-                    EnvironmentalHazard.external_id == payload["external_id"],
+        if settings.demo_mode:
+            # Demo hazards near Pakistan
+            demo_hazards = [
+                {
+                    "source": "demo",
+                    "external_id": "demo-eq-1",
+                    "hazard_type": HazardType.EARTHQUAKE,
+                    "severity": HazardSeverity.MODERATE,
+                    "title": "Demo M4.8 earthquake — Hindu Kush region",
+                    "description": "Labeled demonstration earthquake event",
+                    "latitude": 36.2,
+                    "longitude": 70.8,
+                    "magnitude": 4.8,
+                    "depth_km": 90.0,
+                    "event_time": now - timedelta(hours=5),
+                    "status": HazardStatus.ACTIVE,
+                },
+                {
+                    "source": "demo",
+                    "external_id": "demo-dust-1",
+                    "hazard_type": HazardType.DUST,
+                    "severity": HazardSeverity.HIGH,
+                    "title": "Demo dust / haze event — Punjab",
+                    "description": "Labeled demonstration dust event affecting Punjab air quality",
+                    "latitude": 31.4,
+                    "longitude": 74.2,
+                    "event_time": now - timedelta(hours=12),
+                    "status": HazardStatus.ACTIVE,
+                },
+                {
+                    "source": "demo",
+                    "external_id": "demo-flood-1",
+                    "hazard_type": HazardType.FLOOD,
+                    "severity": HazardSeverity.MODERATE,
+                    "title": "Demo flood advisory — southern Punjab",
+                    "description": "Labeled demonstration flood polygon centroid",
+                    "latitude": 29.4,
+                    "longitude": 71.7,
+                    "event_time": now - timedelta(days=1),
+                    "status": HazardStatus.ACTIVE,
+                },
+            ]
+            for payload in demo_hazards:
+                existing = db.scalar(
+                    select(EnvironmentalHazard).where(
+                        EnvironmentalHazard.source == payload["source"],
+                        EnvironmentalHazard.external_id == payload["external_id"],
+                    )
                 )
-            )
-            if existing:
-                continue
-            lat, lon = payload["latitude"], payload["longitude"]
-            db.add(
-                EnvironmentalHazard(
-                    **payload,
-                    geom=WKTElement(f"POINT({lon} {lat})", srid=4326),
-                    last_source_update=now,
-                    properties={"is_demo": True},
+                if existing:
+                    continue
+                lat, lon = payload["latitude"], payload["longitude"]
+                db.add(
+                    EnvironmentalHazard(
+                        **payload,
+                        geom=point_wkt(lon, lat),
+                        last_source_update=now,
+                        properties={"is_demo": True},
+                    )
                 )
-            )
 
         db.commit()
-        print("Seed completed successfully (demonstration data labeled).")
+        mode = "demo data included" if settings.demo_mode else "bootstrap only (demo AQ/hazards skipped)"
+        print(f"Seed completed successfully ({mode}).")
     finally:
         db.close()
 

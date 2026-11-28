@@ -19,12 +19,24 @@ class OpenAQClient:
         if not self.enabled:
             return []
         headers = {"X-API-Key": self.settings.openaq_api_key}
-        params = {"coordinates": f"{lat},{lon}", "radius": radius_m, "limit": limit}
+        # OpenAQ v3: coordinates are "lat,lon"; radius max is typically 25000m
+        radius = min(int(radius_m), 25000)
+        params = {
+            "coordinates": f"{lat},{lon}",
+            "radius": radius,
+            "limit": limit,
+            "monitor_type": "monitor",
+        }
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(f"{BASE}/locations", headers=headers, params=params)
             if resp.status_code == 429:
                 raise RuntimeError("OpenAQ rate limited")
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                # Retry without monitor_type for older/newer schema differences
+                params.pop("monitor_type", None)
+                resp = await client.get(f"{BASE}/locations", headers=headers, params=params)
+            if resp.status_code >= 400:
+                raise RuntimeError(f"OpenAQ locations error {resp.status_code}: {resp.text[:300]}")
             return resp.json().get("results", [])
 
     async def latest_for_location(self, location_id: int) -> list[dict]:

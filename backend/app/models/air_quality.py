@@ -2,11 +2,12 @@ import enum
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, Enum, Float, ForeignKey, Index, String, Text
+from sqlalchemy import DateTime, Float, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.models.enums_sql import pg_enum
 from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
@@ -42,10 +43,10 @@ class AirQualityData(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     latitude: Mapped[float] = mapped_column(Float, nullable=False)
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
     quality_status: Mapped[DataQualityStatus] = mapped_column(
-        Enum(DataQualityStatus, name="data_quality_status"), default=DataQualityStatus.PROVISIONAL
+        pg_enum(DataQualityStatus, "data_quality_status"), default=DataQualityStatus.PROVISIONAL
     )
     origin: Mapped[ReadingOrigin] = mapped_column(
-        Enum(ReadingOrigin, name="reading_origin"), default=ReadingOrigin.MEASURED
+        pg_enum(ReadingOrigin, "reading_origin"), default=ReadingOrigin.MEASURED
     )
     source_license: Mapped[str | None] = mapped_column(String(200), nullable=True)
     aqi_results: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

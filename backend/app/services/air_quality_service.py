@@ -37,16 +37,24 @@ def get_current_for_city(db: Session, city_slug: str) -> dict | None:
             "message": "No monitoring locations for this city.",
         }
 
-    # Prefer non-demo station if available
-    preferred = sorted(locations, key=lambda loc: (loc.is_demo, loc.kind.value != "station"))[0]
-    since = datetime.now(UTC) - timedelta(hours=48)
-    rows = db.scalars(
-        select(AirQualityData)
-        .where(AirQualityData.location_id == preferred.id, AirQualityData.measured_at >= since)
-        .order_by(AirQualityData.measured_at.desc())
-    ).all()
-
-    latest = _latest_by_pollutant(list(rows))
+    # Prefer non-demo stations, but only if they have recent readings; else fall back (e.g. OpenWeather grid)
+    candidates = sorted(locations, key=lambda loc: (loc.is_demo, loc.kind.value != "station"))
+    preferred = candidates[0]
+    latest: dict[str, AirQualityData] = {}
+    for window_hours in (48, 24 * 30):
+        since = datetime.now(UTC) - timedelta(hours=window_hours)
+        for loc in candidates:
+            rows = db.scalars(
+                select(AirQualityData)
+                .where(AirQualityData.location_id == loc.id, AirQualityData.measured_at >= since)
+                .order_by(AirQualityData.measured_at.desc())
+            ).all()
+            latest = _latest_by_pollutant(list(rows))
+            if latest:
+                preferred = loc
+                break
+        if latest:
+            break
     pollutants = {
         p: {
             "value": r.value,

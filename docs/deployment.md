@@ -2,8 +2,10 @@
 
 ## Local
 
-1. `docker compose up --build`
-2. `cd frontend && npm run dev`
+1. Prefer `.\start.cmd` (or `docker compose up -d` + `cd frontend && npm run dev`)
+2. Stop with `.\stop.cmd` — this runs `docker compose down` **without** `-v` so the `postgres_data` volume (users, readings, reports) is kept
+3. After changing `.env` API keys or `DEMO_MODE`, recreate the API container: `docker compose up -d --force-recreate api`
+4. Never run `docker compose down -v` unless you intentionally want a full database wipe
 
 ## Production-ish free options
 

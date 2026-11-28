@@ -17,45 +17,54 @@ Demonstration seed data is clearly labeled when external API keys are missing.
 
 ## Quick start
 
-### Prerequisites
-
-- Docker Desktop (recommended for PostGIS — required for full local API+DB)
-- Node.js 20+
-- Python 3.12+ recommended for local API (Docker image uses 3.12). On Windows Python 3.14, set `PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1` before `pip install`.
-- **Windows path note:** the parent folder name contains `&`, which breaks some npm scripts. A junction at `C:\eh-aqi` is recommended:
+### One command (Windows)
 
 ```powershell
-cmd /c 'mklink /J C:\eh-aqi "C:\Users\HS TRADER\OneDrive\Documents\personal\environment Hazard & air quality indicator\Environmental_Hazard_-_Air_Quality_indicator"'
+.\start.cmd
+```
+
+Or:
+
+```powershell
+.\start.ps1
+```
+
+This creates `.env` if missing, starts PostGIS + FastAPI in Docker, waits for health, starts the Vite frontend, and opens the app.
+
+Stop everything:
+
+```powershell
+.\stop.cmd
+```
+
+Useful flags: `.\start.ps1 -Build` (rebuild images), `.\start.ps1 -NoBrowser`, `.\start.ps1 -SkipFrontend`.
+
+### Prerequisites
+
+- Docker Desktop (required for DB + API)
+- Node.js 20+
+- Python 3.12+ only if you run the API outside Docker
+- **Windows path note:** if a parent folder name contains `&`, npm can break. Use a junction if needed:
+
+```powershell
+cmd /c 'mklink /J C:\eh-aqi "C:\path\to\Environmental_Hazard_-_Air_Quality_indicator"'
 cd C:\eh-aqi
 ```
 
-### 1. Configure environment
+### Manual start
 
 ```bash
-cp .env.example .env
+cp .env.example .env   # once
+docker compose up -d
+cd frontend && npm install && npm run dev
 ```
 
-Optional keys: `OPENAQ_API_KEY`, `OPENWEATHER_API_KEY`, `NASA_FIRMS_MAP_KEY`, `GEMINI_API_KEY`
+Optional keys in `.env`: `OPENAQ_API_KEY`, `OPENWEATHER_API_KEY`, `NASA_FIRMS_MAP_KEY`, `GEMINI_API_KEY`
 
-### 2. Start database + API (Docker)
-
-```bash
-docker compose up --build
-```
-
-API: http://localhost:8000  
-Swagger: http://localhost:8000/docs  
-Health: http://localhost:8000/health
-
-### 3. Start frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-App: http://localhost:5173
+- App: http://localhost:5173  
+- API: http://localhost:8000  
+- Swagger: http://localhost:8000/docs  
+- Health: http://localhost:8000/health
 
 ### Demo accounts (seeded)
 

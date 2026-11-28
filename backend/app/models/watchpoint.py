@@ -1,6 +1,8 @@
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Boolean, Float, ForeignKey, String, Text
+from geoalchemy2 import Geography
+from sqlalchemy import Boolean, Float, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -15,7 +17,7 @@ class Watchpoint(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     latitude: Mapped[float] = mapped_column(Float, nullable=False)
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
-    geom: Mapped[str | None] = mapped_column(Text, nullable=True)
+    geom: Mapped[Any | None] = mapped_column(Geography(geometry_type="POINT", srid=4326), nullable=True)
     alert_radius_m: Mapped[float] = mapped_column(Float, default=5000.0)
     aqi_threshold: Mapped[int] = mapped_column(default=100)
     preferred_aqi_standard: Mapped[str] = mapped_column(String(50), default="us_epa_2024")

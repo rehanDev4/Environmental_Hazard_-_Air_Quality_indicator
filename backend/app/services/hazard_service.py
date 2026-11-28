@@ -6,6 +6,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.models.hazard import EnvironmentalHazard, HazardStatus
+from app.utils.geo import point_wkt
 
 
 def _coerce_payload(payload: dict) -> dict:
@@ -31,7 +32,7 @@ def upsert_hazard(db: Session, payload: dict) -> EnvironmentalHazard:
     )
     lat = payload.get("latitude")
     lon = payload.get("longitude")
-    geom = f"POINT({lon} {lat})" if lat is not None and lon is not None else None
+    geom = point_wkt(lon, lat) if lat is not None and lon is not None else None
 
     if existing:
         for key, value in payload.items():

@@ -1,3 +1,5 @@
+name: eh-aqi
+
 services:
   db:
     image: postgis/postgis:16-3.4
@@ -36,7 +38,7 @@ services:
         condition: service_healthy
     command: >
       sh -c "alembic upgrade head &&
-             python -m app.seed &&
+             python -c 'from app.seed import seed; seed(skip_create=True)' &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
 volumes:

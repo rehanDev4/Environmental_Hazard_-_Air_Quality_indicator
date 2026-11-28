@@ -1,5 +1,6 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from geoalchemy2 import Geography
 from sqlalchemy import Float, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,8 +20,7 @@ class City(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     region: Mapped[str | None] = mapped_column(String(120), nullable=True)
     latitude: Mapped[float] = mapped_column(Float, nullable=False)
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
-    # WKT text locally; PostGIS Geography when extension is available via migrations
-    geom: Mapped[str | None] = mapped_column(Text, nullable=True)
+    geom: Mapped[Any | None] = mapped_column(Geography(geometry_type="POINT", srid=4326), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     population: Mapped[int | None] = mapped_column(nullable=True)
     is_featured: Mapped[bool] = mapped_column(default=False)

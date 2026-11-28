@@ -1,11 +1,14 @@
 import enum
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import DateTime, Enum, Float, Index, String, Text
+from geoalchemy2 import Geometry
+from sqlalchemy import DateTime, Float, Index, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.models.enums_sql import pg_enum
 from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
@@ -43,17 +46,17 @@ class EnvironmentalHazard(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     source: Mapped[str] = mapped_column(String(50), nullable=False)
     external_id: Mapped[str] = mapped_column(String(120), nullable=False)
-    hazard_type: Mapped[HazardType] = mapped_column(Enum(HazardType, name="hazard_type"), nullable=False)
+    hazard_type: Mapped[HazardType] = mapped_column(pg_enum(HazardType, "hazard_type"), nullable=False)
     severity: Mapped[HazardSeverity] = mapped_column(
-        Enum(HazardSeverity, name="hazard_severity"), default=HazardSeverity.UNKNOWN
+        pg_enum(HazardSeverity, "hazard_severity"), default=HazardSeverity.UNKNOWN
     )
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    geom: Mapped[str | None] = mapped_column(Text, nullable=True)
+    geom: Mapped[Any | None] = mapped_column(Geometry(geometry_type="GEOMETRY", srid=4326), nullable=True)
     event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
-    status: Mapped[HazardStatus] = mapped_column(Enum(HazardStatus, name="hazard_status"), default=HazardStatus.ACTIVE)
+    status: Mapped[HazardStatus] = mapped_column(pg_enum(HazardStatus, "hazard_status"), default=HazardStatus.ACTIVE)
     magnitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     depth_km: Mapped[float | None] = mapped_column(Float, nullable=True)
     properties: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
