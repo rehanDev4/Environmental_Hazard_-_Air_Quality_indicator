@@ -4,7 +4,7 @@ import httpx
 
 
 class EONETClient:
-    async def events(self, limit: int = 50) -> list[dict]:
+    async def events(self, limit: int = 200) -> list[dict]:
         url = "https://eonet.gsfc.nasa.gov/api/v3/events"
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(url, params={"status": "open", "limit": limit})

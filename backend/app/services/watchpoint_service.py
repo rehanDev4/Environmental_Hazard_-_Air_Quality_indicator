@@ -4,11 +4,13 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.city import City
+from app.models.location import Location
 from app.models.notification import Notification
 from app.models.watchpoint import Watchpoint
 from app.services.air_quality_service import get_current_for_city
 from app.services.hazard_service import nearby_hazards
-from app.utils.geo import point_wkt
+from app.utils.geo import haversine_km, point_wkt
 
 
 def create_watchpoint(db: Session, user_id: UUID, data: dict) -> Watchpoint:
@@ -75,9 +77,8 @@ def evaluate_watchpoints(db: Session) -> int:
             )
             created += 1
 
-        # AQI threshold using Lahore/demo city approximation when city slug unknown
-        # Evaluate via nearest featured city air quality if coordinates near Lahore
-        city_slug = "lahore"
+        # AQI threshold via nearest city that has an active monitoring location
+        city_slug = _nearest_city_slug(db, wp.latitude, wp.longitude) or "lahore"
         current = get_current_for_city(db, city_slug)
         if not current:
             continue
@@ -104,6 +105,24 @@ def evaluate_watchpoints(db: Session) -> int:
 
     db.commit()
     return created
+
+
+def _nearest_city_slug(db: Session, lat: float, lon: float) -> str | None:
+    """Pick the closest city that has at least one active location."""
+    cities = list(
+        db.scalars(
+            select(City)
+            .join(Location, Location.city_id == City.id)
+            .where(Location.is_active.is_(True))
+            .distinct()
+        ).all()
+    )
+    if not cities:
+        cities = list(db.scalars(select(City)).all())
+    if not cities:
+        return None
+    nearest = min(cities, key=lambda c: haversine_km(lat, lon, c.latitude, c.longitude))
+    return nearest.slug
 
 
 def _has_active_cooldown(db: Session, user_id: UUID, dedupe_key: str, now: datetime) -> bool:

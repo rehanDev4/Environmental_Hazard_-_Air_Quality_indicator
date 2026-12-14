@@ -9,8 +9,10 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import get_settings
 from app.integrations.gemini.client import GeminiClient
 from app.models.chat import ChatConversation, ChatMessage
+from app.models.city import City
 from app.services.air_quality_service import get_current_for_city
 from app.services.hazard_service import nearby_hazards
+from app.services.ingest_service import ensure_live_readings_for_city
 
 INJECTION_PATTERNS = [
     r"ignore (all|any|previous) instructions",
@@ -38,13 +40,20 @@ def list_conversations(db: Session, user_id: UUID | None) -> list[dict]:
     ]
 
 
-def get_conversation(db: Session, conversation_id: UUID) -> dict | None:
+def _owns_or_guest(conv: ChatConversation, user_id: UUID | None) -> bool:
+    """Allow access if guest thread (no owner) or caller owns the conversation."""
+    if conv.user_id is None:
+        return True
+    return user_id is not None and conv.user_id == user_id
+
+
+def get_conversation(db: Session, conversation_id: UUID, user_id: UUID | None = None) -> dict | None:
     conv = db.scalar(
         select(ChatConversation)
         .options(joinedload(ChatConversation.messages))
         .where(ChatConversation.id == conversation_id)
     )
-    if not conv:
+    if not conv or not _owns_or_guest(conv, user_id):
         return None
     return {
         "id": str(conv.id),
@@ -63,9 +72,9 @@ def get_conversation(db: Session, conversation_id: UUID) -> dict | None:
     }
 
 
-def delete_conversation(db: Session, conversation_id: UUID) -> bool:
+def delete_conversation(db: Session, conversation_id: UUID, user_id: UUID | None = None) -> bool:
     conv = db.get(ChatConversation, conversation_id)
-    if not conv:
+    if not conv or not _owns_or_guest(conv, user_id):
         return False
     db.delete(conv)
     db.commit()
@@ -80,24 +89,42 @@ def _sanitize(message: str) -> str:
     return cleaned[:4000]
 
 
+def _resolve_city(db: Session, message_lower: str) -> City | None:
+    """Match the longest city name or slug mentioned in the user message."""
+    rows = db.execute(select(City.slug, City.name)).all()
+    best_slug: str | None = None
+    best_len = 0
+    for slug, name in rows:
+        for token in (name.lower(), slug.lower().replace("-", " "), slug.lower()):
+            if token and len(token) >= 3 and token in message_lower and len(token) > best_len:
+                best_slug = slug
+                best_len = len(token)
+    if not best_slug:
+        return None
+    return db.scalar(select(City).where(City.slug == best_slug))
+
+
 def _build_context(db: Session, message: str, lat: float | None, lon: float | None) -> dict:
     context: dict = {"retrieved_data": True, "notes": []}
     lower = message.lower()
 
-    city_slug = "lahore"
-    for slug in ("lahore", "karachi", "islamabad", "faisalabad", "rawalpindi", "multan"):
-        if slug in lower:
-            city_slug = slug
-            break
+    resolved = _resolve_city(db, lower)
+    city_slug = resolved.slug if resolved else "lahore"
+    matched_city = bool(resolved)
 
-    if any(k in lower for k in ("air quality", "aqi", "pollution", "pm2", "lahore", "karachi")):
+    aq_triggers = ("air quality", "aqi", "pollution", "pm2")
+    if matched_city or any(k in lower for k in aq_triggers):
         aq = get_current_for_city(db, city_slug)
         context["air_quality"] = aq
         context["notes"].append(f"Used application air quality data for {city_slug}.")
 
     if any(k in lower for k in ("hazard", "earthquake", "wildfire", "near me", "nearby")):
-        use_lat = lat if lat is not None else 31.5204
-        use_lon = lon if lon is not None else 74.3587
+        if lat is not None and lon is not None:
+            use_lat, use_lon = lat, lon
+        elif resolved is not None:
+            use_lat, use_lon = resolved.latitude, resolved.longitude
+        else:
+            use_lat, use_lon = 31.5204, 74.3587
         context["hazards_nearby"] = nearby_hazards(db, use_lat, use_lon, 150_000)
         context["notes"].append("Used PostGIS/proximity hazard query from application database.")
 
@@ -120,21 +147,17 @@ def _fallback_reply(message: str, context: dict) -> str:
         demo = " (demonstration data)" if aq.get("is_demo") else ""
         measured = aq.get("measured_at") or "unknown time"
         return (
-            f"EcoSense fallback (Gemini unavailable): {city} US EPA AQI is {epa.get('value')} "
-            f"({epa.get('category')}){demo}. Dominant pollutant: {aq.get('dominant_pollutant')}. "
-            f"Data timestamp: {measured}. Source: {aq.get('source')}. "
-            "This answer uses retrieved application data, not model invention."
+            f"{city} US EPA AQI is {epa.get('value')} ({epa.get('category')}){demo}. "
+            f"Dominant pollutant: {aq.get('dominant_pollutant')}. "
+            f"Measured at {measured} via {aq.get('source')}."
         )
     if "epa" in message.lower() and "punjab" in message.lower():
         return (
-            "EcoSense fallback: US EPA AQI uses piecewise breakpoints and takes the maximum pollutant "
-            "sub-index. Punjab PEQS uses a statutory ratio (measured/limit×100) and a separate 7-band "
-            "operational dashboard scale. Identical colors do not imply identical categories."
+            "US EPA AQI uses piecewise breakpoints and the max pollutant sub-index. "
+            "Punjab PEQS uses measured/limit×100 plus a separate 7-band scale — "
+            "same colors do not mean the same category."
         )
-    return (
-        "EcoSense fallback: I can explain AQI standards and summarize air quality when city data is available. "
-        "Live Gemini is currently unavailable or unconfigured."
-    )
+    return "I can summarize air quality or AQI standards when city data is available. Live AI is currently unavailable."
 
 
 async def send_message(
@@ -158,6 +181,10 @@ async def send_message(
 
     user_msg = ChatMessage(conversation_id=conv.id, role="user", content=safe_message)
     db.add(user_msg)
+
+    resolved = _resolve_city(db, safe_message.lower())
+    if resolved is not None:
+        await ensure_live_readings_for_city(db, resolved)
 
     context = _build_context(db, safe_message, latitude, longitude)
     used_fallback = False

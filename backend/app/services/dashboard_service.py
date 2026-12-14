@@ -2,6 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.city import City
+from app.models.forecast import Forecast
 from app.models.hazard import EnvironmentalHazard, HazardStatus
 from app.models.notification import Notification
 from app.models.report import Report, ReportStatus
@@ -9,30 +10,50 @@ from app.services.air_quality_service import get_current_for_city
 from app.services.city_service import city_rankings, list_cities
 
 
+def _latest_weather_observation(db: Session, city_id) -> dict | None:
+    row = db.scalar(
+        select(Forecast)
+        .where(
+            Forecast.city_id == city_id,
+            Forecast.forecast_type == "weather",
+            Forecast.is_observation.is_(True),
+        )
+        .order_by(Forecast.forecast_at.desc())
+        .limit(1)
+    )
+    if not row:
+        return None
+    return {
+        "temperature_c": row.temperature_c,
+        "humidity": row.humidity,
+        "wind_speed": row.wind_speed,
+        "wind_direction": row.wind_direction,
+        "pressure": row.pressure,
+        "conditions": row.conditions,
+        "is_demo": False,
+        "source": row.provider_code or "openweather",
+        "measured_at": row.forecast_at.isoformat() if row.forecast_at else None,
+    }
+
+
 def dashboard_summary(db: Session) -> dict:
     lahore = get_current_for_city(db, "lahore")
-    rankings = city_rankings(db, limit=6)
+    rankings = city_rankings(db, limit=12)
     hazards = db.scalars(
         select(EnvironmentalHazard)
         .where(EnvironmentalHazard.status == HazardStatus.ACTIVE)
         .order_by(EnvironmentalHazard.event_time.desc().nullslast())
         .limit(8)
     ).all()
-    cities = list_cities(db, country="PK")
+    cities = list_cities(db, limit=50).get("items") or []
 
-    weather = {
-        "temperature_c": 28.0,
-        "humidity": 42,
-        "wind_speed": 3.2,
-        "wind_direction": 220,
-        "pressure": 1008,
-        "conditions": "Haze",
-        "is_demo": True,
-        "source": "demonstration seed",
-    }
+    weather = None
+    lahore_city = db.scalar(select(City).where(City.slug == "lahore"))
+    if lahore_city:
+        weather = _latest_weather_observation(db, lahore_city.id)
 
     return {
-        "is_demo": True if not lahore or lahore.get("is_demo") else False,
+        "is_demo": bool(lahore and lahore.get("is_demo")),
         "focus_city": lahore,
         "weather": weather,
         "rankings": rankings,

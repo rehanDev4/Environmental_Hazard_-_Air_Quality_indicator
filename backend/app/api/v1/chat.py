@@ -34,16 +34,24 @@ def conversations(db: Session = Depends(get_db), user: User | None = Depends(get
 
 
 @router.get("/conversations/{conversation_id}")
-def get_conversation(conversation_id: UUID, db: Session = Depends(get_db)):
-    data = chat_service.get_conversation(db, conversation_id)
+def get_conversation(
+    conversation_id: UUID,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_current_user_optional),
+):
+    data = chat_service.get_conversation(db, conversation_id, user.id if user else None)
     if not data:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return data
 
 
 @router.delete("/conversations/{conversation_id}")
-def delete_conversation(conversation_id: UUID, db: Session = Depends(get_db)):
-    ok = chat_service.delete_conversation(db, conversation_id)
+def delete_conversation(
+    conversation_id: UUID,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_current_user_optional),
+):
+    ok = chat_service.delete_conversation(db, conversation_id, user.id if user else None)
     if not ok:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return {"ok": True}

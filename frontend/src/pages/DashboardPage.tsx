@@ -20,7 +20,7 @@ export function DashboardPage() {
     <AppShell>
       <PageHeader
         title="Environmental dashboard"
-        description="Live overview for Pakistan focus cities with multi-standard AQI and hazard awareness."
+        description="Live worldwide overview with multi-standard AQI and environmental hazard awareness."
       />
       {isLoading ? <LoadingBlock label="Loading dashboard…" /> : null}
       {error ? <ErrorState message={(error as Error).message} /> : null}

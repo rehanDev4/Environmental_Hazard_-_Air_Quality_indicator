@@ -32,7 +32,7 @@ class FIRMSClient:
             return []
         headers = [h.strip() for h in lines[0].split(",")]
         results = []
-        for line in lines[1:200]:  # cap for MVP
+        for line in lines[1:2000]:  # worldwide sample cap
             cols = [c.strip() for c in line.split(",")]
             row = dict(zip(headers, cols, strict=False))
             try:

@@ -7,6 +7,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.aqi_engine.service import calculate_all_standards
+from app.core.config import get_settings
 from app.models.air_quality import AirQualityData
 from app.models.city import City
 from app.models.location import Location
@@ -21,23 +22,13 @@ def _latest_by_pollutant(rows: list[AirQualityData]) -> dict[str, AirQualityData
     return latest
 
 
-def get_current_for_city(db: Session, city_slug: str) -> dict | None:
-    city = db.scalar(select(City).where(City.slug == city_slug))
-    if not city:
-        return None
-
-    locations = db.scalars(select(Location).where(Location.city_id == city.id, Location.is_active.is_(True))).all()
+def _preferred_location_with_latest(
+    db: Session, locations: list[Location]
+) -> tuple[Location | None, dict[str, AirQualityData]]:
+    """Prefer non-demo stations with recent readings; widen window then fall back."""
     if not locations:
-        return {
-            "city": _city_dict(city),
-            "location": None,
-            "is_demo": True,
-            "pollutants": {},
-            "indices": {},
-            "message": "No monitoring locations for this city.",
-        }
+        return None, {}
 
-    # Prefer non-demo stations, but only if they have recent readings; else fall back (e.g. OpenWeather grid)
     candidates = sorted(locations, key=lambda loc: (loc.is_demo, loc.kind.value != "station"))
     preferred = candidates[0]
     latest: dict[str, AirQualityData] = {}
@@ -55,6 +46,38 @@ def get_current_for_city(db: Session, city_slug: str) -> dict | None:
                 break
         if latest:
             break
+    return preferred, latest
+
+
+def get_current_for_city(db: Session, city_slug: str) -> dict | None:
+    city = db.scalar(select(City).where(City.slug == city_slug))
+    if not city:
+        return None
+
+    locations = list(
+        db.scalars(select(Location).where(Location.city_id == city.id, Location.is_active.is_(True))).all()
+    )
+    if not locations:
+        return {
+            "city": _city_dict(city),
+            "location": None,
+            "is_demo": False,
+            "pollutants": {},
+            "indices": {},
+            "message": "No monitoring locations for this city.",
+        }
+
+    preferred, latest = _preferred_location_with_latest(db, locations)
+    if not preferred:
+        return {
+            "city": _city_dict(city),
+            "location": None,
+            "is_demo": False,
+            "pollutants": {},
+            "indices": {},
+            "message": "No monitoring locations for this city.",
+        }
+
     pollutants = {
         p: {
             "value": r.value,
@@ -94,14 +117,17 @@ def get_history(db: Session, city_slug: str, pollutant: str = "pm25", hours: int
     city = db.scalar(select(City).where(City.slug == city_slug))
     if not city:
         return None
-    location = db.scalar(select(Location).where(Location.city_id == city.id).limit(1))
-    if not location:
+    locations = list(
+        db.scalars(select(Location).where(Location.city_id == city.id, Location.is_active.is_(True))).all()
+    )
+    preferred, _ = _preferred_location_with_latest(db, locations)
+    if not preferred:
         return {"city": _city_dict(city), "points": []}
     since = datetime.now(UTC) - timedelta(hours=hours)
     rows = db.scalars(
         select(AirQualityData)
         .where(
-            AirQualityData.location_id == location.id,
+            AirQualityData.location_id == preferred.id,
             AirQualityData.pollutant == pollutant,
             AirQualityData.measured_at >= since,
         )
@@ -121,6 +147,8 @@ def list_stations(db: Session, bbox: tuple[float, float, float, float] | None = 
     stmt: Select = select(Location).options(joinedload(Location.city), joinedload(Location.provider)).where(
         Location.is_active.is_(True)
     )
+    if not get_settings().demo_mode:
+        stmt = stmt.where(Location.is_demo.is_(False))
     locations = db.scalars(stmt).unique().all()
     results = []
     for loc in locations:

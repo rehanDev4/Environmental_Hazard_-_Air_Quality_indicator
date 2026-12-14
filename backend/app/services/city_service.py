@@ -1,29 +1,50 @@
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.city import City
 from app.services.air_quality_service import get_current_for_city
 
 
-def list_cities(db: Session, country: str | None = None) -> list[dict]:
-    stmt = select(City).order_by(City.is_featured.desc(), City.name.asc())
+def _city_dict(c: City) -> dict:
+    return {
+        "id": str(c.id),
+        "name": c.name,
+        "slug": c.slug,
+        "country_code": c.country_code,
+        "region": c.region,
+        "latitude": c.latitude,
+        "longitude": c.longitude,
+        "is_featured": c.is_featured,
+        "description": c.description,
+        "population": c.population,
+    }
+
+
+def list_cities(
+    db: Session,
+    country: str | None = None,
+    q: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> dict:
+    limit = max(1, min(limit, 200))
+    offset = max(0, offset)
+    stmt = select(City)
+    count_stmt = select(func.count()).select_from(City)
     if country:
-        stmt = stmt.where(City.country_code == country.upper())
-    cities = db.scalars(stmt).all()
-    return [
-        {
-            "id": str(c.id),
-            "name": c.name,
-            "slug": c.slug,
-            "country_code": c.country_code,
-            "region": c.region,
-            "latitude": c.latitude,
-            "longitude": c.longitude,
-            "is_featured": c.is_featured,
-            "description": c.description,
-        }
-        for c in cities
-    ]
+        cc = country.upper()
+        stmt = stmt.where(City.country_code == cc)
+        count_stmt = count_stmt.where(City.country_code == cc)
+    if q:
+        term = f"%{q.strip()}%"
+        filt = or_(City.name.ilike(term), City.slug.ilike(term))
+        stmt = stmt.where(filt)
+        count_stmt = count_stmt.where(filt)
+    total = db.scalar(count_stmt) or 0
+    cities = db.scalars(
+        stmt.order_by(City.is_featured.desc(), City.name.asc()).offset(offset).limit(limit)
+    ).all()
+    return {"items": [_city_dict(c) for c in cities], "total": total}
 
 
 def get_city(db: Session, slug: str) -> dict | None:
@@ -32,16 +53,9 @@ def get_city(db: Session, slug: str) -> dict | None:
         return None
     current = get_current_for_city(db, slug)
     return {
-        "id": str(city.id),
-        "name": city.name,
-        "slug": city.slug,
-        "country_code": city.country_code,
-        "region": city.region,
-        "latitude": city.latitude,
-        "longitude": city.longitude,
+        **_city_dict(city),
         "description": city.description,
         "population": city.population,
-        "is_featured": city.is_featured,
         "air_quality": current,
     }
 

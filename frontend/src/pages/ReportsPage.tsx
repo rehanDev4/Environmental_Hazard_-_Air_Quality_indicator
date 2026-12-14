@@ -1,17 +1,24 @@
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { RequireAuth } from "@/components/shared/RequireAuth";
 import { EmptyState, ErrorState, LoadingBlock } from "@/components/shared/States";
-import { useAuth } from "@/contexts/AuthContext";
 import { useReports } from "@/hooks/queries";
-import { getToken } from "@/services/api";
+import { api } from "@/services/api";
 
 export function ReportsPage() {
-  const { user } = useAuth();
+  return (
+    <RequireAuth>
+      <ReportsContent />
+    </RequireAuth>
+  );
+}
+
+function ReportsContent() {
   const reports = useReports(true);
   const qc = useQueryClient();
+  const [error, setError] = useState("");
   const [form, setForm] = useState({
     category: "smoke",
     title: "",
@@ -20,25 +27,25 @@ export function ReportsPage() {
     longitude: 74.35,
   });
 
-  if (!user) return <Navigate to="/login" replace />;
-
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError("");
     const body = new FormData();
     Object.entries(form).forEach(([k, v]) => body.append(k, String(v)));
-    await fetch("/api/v1/reports", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${getToken()}` },
-      body,
-    });
-    setForm({ ...form, title: "", description: "" });
-    qc.invalidateQueries({ queryKey: ["reports"] });
+    try {
+      await api("/api/v1/reports", { method: "POST", body });
+      setForm({ ...form, title: "", description: "" });
+      qc.invalidateQueries({ queryKey: ["reports"] });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to submit report");
+    }
   };
 
   return (
     <AppShell>
       <PageHeader title="Citizen reports" description="Submit visible environmental hazards for moderator review." />
       <form onSubmit={submit} className="mb-6 grid gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 md:grid-cols-2">
+        {error ? <p className="text-sm text-red-600 md:col-span-2">{error}</p> : null}
         <label className="text-sm">
           Category
           <select

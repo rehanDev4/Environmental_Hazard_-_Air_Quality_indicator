@@ -3,11 +3,43 @@ import { useEffect } from "react";
 import type { Hazard } from "@/types";
 import { useAqiStandard } from "@/contexts/AqiStandardContext";
 
-function FitPakistan() {
+function FitToData({
+  stations,
+  hazards,
+  reports,
+  layers,
+}: {
+  stations: any[];
+  hazards: Hazard[];
+  reports: any[];
+  layers: { stations: boolean; hazards: boolean; reports: boolean };
+}) {
   const map = useMap();
   useEffect(() => {
-    map.setView([30.5, 70.5], 5);
-  }, [map]);
+    const points: [number, number][] = [];
+    if (layers.stations) {
+      for (const s of stations) {
+        if (s?.latitude != null && s?.longitude != null) points.push([s.latitude, s.longitude]);
+      }
+    }
+    if (layers.hazards) {
+      for (const h of hazards) {
+        if (h.latitude != null && h.longitude != null) points.push([h.latitude as number, h.longitude as number]);
+      }
+    }
+    if (layers.reports) {
+      for (const r of reports) {
+        if (r?.latitude != null && r?.longitude != null) points.push([r.latitude, r.longitude]);
+      }
+    }
+    if (points.length >= 2) {
+      map.fitBounds(points, { padding: [40, 40], maxZoom: 6 });
+    } else if (points.length === 1) {
+      map.setView(points[0], 6);
+    } else {
+      map.setView([20, 0], 2);
+    }
+  }, [map, stations, hazards, reports, layers]);
   return null;
 }
 
@@ -27,12 +59,12 @@ export function MapCanvas({
   const { standard } = useAqiStandard();
 
   return (
-    <MapContainer center={[31.52, 74.35]} zoom={6} className="h-full w-full rounded-2xl" scrollWheelZoom>
+    <MapContainer center={[20, 0]} zoom={2} className="h-full w-full rounded-2xl" scrollWheelZoom>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      <FitPakistan />
+      <FitToData stations={stations} hazards={hazards} reports={reports} layers={layers} />
       {layers.stations
         ? stations.map((s) => {
             const idx = s.aqi?.indices?.[standard];

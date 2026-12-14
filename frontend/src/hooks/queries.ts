@@ -2,10 +2,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import type { AirQualityCurrent, City, Hazard, NotificationItem, ReportItem, Watchpoint } from "@/types";
 
-export function useCities() {
+export function useCities(limit = 50) {
   return useQuery({
-    queryKey: ["cities"],
-    queryFn: () => api<{ items: City[] }>("/api/v1/cities").then((r) => r.items),
+    queryKey: ["cities", limit],
+    queryFn: () => api<{ items: City[]; total: number }>(`/api/v1/cities?limit=${limit}`).then((r) => r.items),
+  });
+}
+
+export function useCitySearch(q: string, limit = 30) {
+  const term = q.trim();
+  return useQuery({
+    queryKey: ["cities-search", term, limit],
+    queryFn: () =>
+      api<{ items: City[]; total: number }>(
+        `/api/v1/cities?q=${encodeURIComponent(term)}&limit=${limit}`,
+      ).then((r) => r),
+    enabled: term.length >= 2,
   });
 }
 

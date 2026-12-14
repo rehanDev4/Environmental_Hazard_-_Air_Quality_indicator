@@ -2,6 +2,7 @@ import { Navigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { RequireAuth } from "@/components/shared/RequireAuth";
 import { StatTile } from "@/components/shared/StatTile";
 import { ErrorState, LoadingBlock } from "@/components/shared/States";
 import { useAuth } from "@/contexts/AuthContext";
@@ -9,13 +10,20 @@ import { useAdminStats, useReports } from "@/hooks/queries";
 import { api } from "@/services/api";
 
 export function AdminPage() {
+  return (
+    <RequireAuth>
+      <AdminContent />
+    </RequireAuth>
+  );
+}
+
+function AdminContent() {
   const { user } = useAuth();
   const allowed = user?.role === "admin" || user?.role === "moderator";
   const stats = useAdminStats(!!allowed && user?.role === "admin");
   const reports = useReports(false);
   const qc = useQueryClient();
 
-  if (!user) return <Navigate to="/login" replace />;
   if (!allowed) return <Navigate to="/dashboard" replace />;
 
   const moderate = async (id: string, status: string) => {
@@ -29,7 +37,7 @@ export function AdminPage() {
   return (
     <AppShell>
       <PageHeader title="Admin" description="System statistics, provider status, and report moderation." />
-      {user.role === "admin" ? (
+      {user!.role === "admin" ? (
         <>
           {stats.isLoading ? <LoadingBlock /> : null}
           {stats.error ? <ErrorState message={(stats.error as Error).message} /> : null}

@@ -1,17 +1,24 @@
-import { Navigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { RequireAuth } from "@/components/shared/RequireAuth";
 import { EmptyState, ErrorState, LoadingBlock } from "@/components/shared/States";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/hooks/queries";
 import { api } from "@/services/api";
 
 export function NotificationsPage() {
+  return (
+    <RequireAuth>
+      <NotificationsContent />
+    </RequireAuth>
+  );
+}
+
+function NotificationsContent() {
   const { user } = useAuth();
   const notifications = useNotifications(!!user);
   const qc = useQueryClient();
-  if (!user) return <Navigate to="/login" replace />;
 
   const markRead = async (id: string) => {
     await api(`/api/v1/notifications/${id}/read`, { method: "PATCH" });

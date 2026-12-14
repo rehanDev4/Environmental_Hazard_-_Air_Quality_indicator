@@ -23,19 +23,9 @@ from app.models.air_quality import DataQualityStatus, ReadingOrigin
 from app.models.hazard import HazardSeverity, HazardStatus, HazardType
 from app.models.location import LocationKind
 from app.models.user import UserRole
+from app.services.geonames_catalog import load_catalog_cities, world_cities_priority_slugs
 from app.utils.geo import point_wkt
 
-
-CITIES = [
-    ("Lahore", "lahore", "PK", "Punjab", 31.5204, 74.3587, True, 13000000, "Major metropolitan city in Punjab, Pakistan."),
-    ("Karachi", "karachi", "PK", "Sindh", 24.8607, 67.0011, True, 16000000, "Largest city and economic hub of Pakistan."),
-    ("Islamabad", "islamabad", "PK", "Islamabad Capital Territory", 33.6844, 73.0479, True, 1200000, "Capital city of Pakistan."),
-    ("Faisalabad", "faisalabad", "PK", "Punjab", 31.4504, 73.1350, True, 3600000, "Industrial city in Punjab."),
-    ("Rawalpindi", "rawalpindi", "PK", "Punjab", 33.5651, 73.0169, True, 2400000, "Twin city to Islamabad."),
-    ("Multan", "multan", "PK", "Punjab", 30.1575, 71.5249, True, 2200000, "Historic city in southern Punjab."),
-    ("Peshawar", "peshawar", "PK", "Khyber Pakhtunkhwa", 34.0151, 71.5249, False, 2100000, "Capital of Khyber Pakhtunkhwa."),
-    ("Delhi", "delhi", "IN", "Delhi", 28.6139, 77.2090, True, 18000000, "National Capital Territory of India."),
-]
 
 # Demo pollutant snapshots (ug/m3) — clearly labeled as demonstration
 DEMO_AQ = {
@@ -131,82 +121,114 @@ def seed(*, skip_create: bool = False) -> None:
                 )
             )
 
-        # Cities (always) — demo stations/AQ/hazards only when demo_mode is on
+        # Cities: GeoNames cities15000 (all countries) with featured subset for scheduled ingest
         demo_provider = provider_rows["demo"]
         now = datetime.now(UTC)
-        for name, slug, cc, region, lat, lon, featured, pop, desc in CITIES:
+        catalog = load_catalog_cities()
+        priority_slugs = world_cities_priority_slugs()
+        batch = 0
+        for row in catalog:
+            slug = row["slug"]
+            featured = bool(row.get("is_featured")) or slug in priority_slugs
             city = db.scalar(select(City).where(City.slug == slug))
             if not city:
                 city = City(
-                    name=name,
+                    name=row["name"],
                     slug=slug,
-                    country_code=cc,
-                    region=region,
-                    latitude=lat,
-                    longitude=lon,
-                    geom=point_wkt(lon, lat),
+                    country_code=row["country_code"],
+                    region=row.get("region"),
+                    latitude=row["latitude"],
+                    longitude=row["longitude"],
+                    geom=point_wkt(row["longitude"], row["latitude"]),
                     is_featured=featured,
-                    population=pop,
-                    description=desc,
+                    population=row.get("population"),
+                    description=row.get("description"),
                 )
                 db.add(city)
+            else:
+                city.name = row["name"]
+                city.country_code = row["country_code"]
+                city.region = row.get("region")
+                city.latitude = row["latitude"]
+                city.longitude = row["longitude"]
+                city.geom = point_wkt(row["longitude"], row["latitude"])
+                city.population = row.get("population")
+                city.is_featured = featured
+                if row.get("description"):
+                    city.description = row["description"]
+            batch += 1
+            if batch % 500 == 0:
                 db.flush()
 
-            if not settings.demo_mode:
-                continue
+        db.flush()
 
-            loc = db.scalar(select(Location).where(Location.external_id == f"demo-{slug}"))
-            if not loc:
-                loc = Location(
-                    name=f"{name} Demo Station",
-                    external_id=f"demo-{slug}",
-                    kind=LocationKind.STATION,
-                    city_id=city.id,
-                    provider_id=demo_provider.id,
-                    latitude=lat,
-                    longitude=lon,
-                    geom=point_wkt(lon, lat),
-                    is_demo=True,
-                    description="Labeled demonstration monitoring station",
-                )
-                db.add(loc)
-                db.flush()
+        # Demo stations/AQ only for curated DEMO_AQ slugs when demo_mode is on
+        if settings.demo_mode:
+            for slug, pollutants in DEMO_AQ.items():
+                city = db.scalar(select(City).where(City.slug == slug))
+                if not city:
+                    continue
+                loc = db.scalar(select(Location).where(Location.external_id == f"demo-{slug}"))
+                if not loc:
+                    loc = Location(
+                        name=f"{city.name} Demo Station",
+                        external_id=f"demo-{slug}",
+                        kind=LocationKind.STATION,
+                        city_id=city.id,
+                        provider_id=demo_provider.id,
+                        latitude=city.latitude,
+                        longitude=city.longitude,
+                        geom=point_wkt(city.longitude, city.latitude),
+                        is_demo=True,
+                        description="Labeled demonstration monitoring station",
+                    )
+                    db.add(loc)
+                    db.flush()
 
-            pollutants = DEMO_AQ.get(slug, {"pm25": 50})
-            for hour in range(24, -1, -3):
-                measured_at = now - timedelta(hours=hour)
-                for pollutant, base in pollutants.items():
-                    # mild diurnal variation for charts
-                    value = round(base * (1 + 0.05 * ((hour % 6) - 3) / 3), 2)
-                    exists = db.scalar(
-                        select(AirQualityData).where(
-                            AirQualityData.location_id == loc.id,
-                            AirQualityData.pollutant == pollutant,
-                            AirQualityData.measured_at == measured_at,
+                for hour in range(24, -1, -3):
+                    measured_at = now - timedelta(hours=hour)
+                    for pollutant, base in pollutants.items():
+                        value = round(base * (1 + 0.05 * ((hour % 6) - 3) / 3), 2)
+                        exists = db.scalar(
+                            select(AirQualityData).where(
+                                AirQualityData.location_id == loc.id,
+                                AirQualityData.pollutant == pollutant,
+                                AirQualityData.measured_at == measured_at,
+                            )
                         )
-                    )
-                    if exists:
-                        continue
-                    calc = calculate_all_standards({pollutant: {"value": value, "unit": "ug/m3"}}, data_quality="demo")
-                    db.add(
-                        AirQualityData(
-                            location_id=loc.id,
-                            provider_id=demo_provider.id,
-                            pollutant=pollutant,
-                            value=value,
-                            unit="ug/m3",
-                            averaging_period="1h",
-                            measured_at=measured_at,
-                            ingested_at=now,
-                            latitude=lat,
-                            longitude=lon,
-                            quality_status=DataQualityStatus.DEMO,
-                            origin=ReadingOrigin.ESTIMATED,
-                            source_license="Demonstration seed — not regulatory",
-                            aqi_results=calc,
-                            notes="DEMONSTRATION DATA",
+                        if exists:
+                            continue
+                        calc = calculate_all_standards(
+                            {pollutant: {"value": value, "unit": "ug/m3"}}, data_quality="demo"
                         )
-                    )
+                        db.add(
+                            AirQualityData(
+                                location_id=loc.id,
+                                provider_id=demo_provider.id,
+                                pollutant=pollutant,
+                                value=value,
+                                unit="ug/m3",
+                                averaging_period="1h",
+                                measured_at=measured_at,
+                                ingested_at=now,
+                                latitude=city.latitude,
+                                longitude=city.longitude,
+                                quality_status=DataQualityStatus.DEMO,
+                                origin=ReadingOrigin.ESTIMATED,
+                                source_license="Demonstration seed — not regulatory",
+                                aqi_results=calc,
+                                notes="DEMONSTRATION DATA",
+                            )
+                        )
+
+        if not settings.demo_mode:
+            # Idempotent cleanup of leftover demo artifacts from prior demo_mode runs
+            for loc in db.scalars(select(Location).where(Location.is_demo.is_(True))).all():
+                loc.is_active = False
+            for hazard in db.scalars(
+                select(EnvironmentalHazard).where(EnvironmentalHazard.source == "demo")
+            ).all():
+                hazard.status = HazardStatus.CLOSED
 
         if settings.demo_mode:
             # Demo hazards near Pakistan

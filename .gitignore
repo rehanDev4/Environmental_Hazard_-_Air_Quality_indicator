@@ -32,6 +32,10 @@ dist-ssr/
 .DS_Store
 Thumbs.db
 
+# GeoNames dump (downloaded at seed)
+backend/app/data/cities15000.txt
+backend/app/data/cities15000.zip
+
 # Uploads & logs
 backend/uploads/
 *.log

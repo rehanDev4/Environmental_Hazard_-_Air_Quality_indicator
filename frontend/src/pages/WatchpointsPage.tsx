@@ -1,14 +1,22 @@
 import { useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { RequireAuth } from "@/components/shared/RequireAuth";
 import { LoadingBlock, EmptyState, ErrorState } from "@/components/shared/States";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWatchpoints } from "@/hooks/queries";
 import { api } from "@/services/api";
 import { useQueryClient } from "@tanstack/react-query";
-import { Navigate } from "react-router-dom";
 
 export function WatchpointsPage() {
+  return (
+    <RequireAuth>
+      <WatchpointsContent />
+    </RequireAuth>
+  );
+}
+
+function WatchpointsContent() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const watchpoints = useWatchpoints(!!user);
@@ -20,8 +28,6 @@ export function WatchpointsPage() {
     aqi_threshold: 100,
     preferred_aqi_standard: "us_epa_2024",
   });
-
-  if (!user) return <Navigate to="/login" replace />;
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
